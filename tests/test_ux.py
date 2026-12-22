@@ -292,10 +292,76 @@ class Browser(unittest.TestCase):
         self.assertTrue(verify(page, cfg["verify"]))
         page.close()
 
+    def test_vision_typing_outside_input_is_a_miss(self):
+        page = prepare(self.browser, self.scenario("tracker"), "A")
+        page.mouse.click(215, 174)
+        page.mouse.click(378, 196)
+        cmd = {"action": "type", "x": 0, "y": 0, "value": "sample"}
+        self.assertEqual(execute(page, cmd, []), "промах")
+        self.assertEqual(page.locator("input").first.input_value(), "")
+
     def test_wrong_time(self):
         page = prepare(self.browser, self.scenario("afisha"), "A")
         page.locator("article").first.locator("button").click()
         self.assertFalse(verify(page, CFG["verify"]))
+
+    def test_pulsar_chart_and_journal(self):
+        cfg = self.scenario("pulsar")
+        for version in ("A", "B"):
+            with self.subTest(version=version):
+                page = prepare(self.browser, cfg, version)
+                self.assertEqual(
+                    "Пики: 2, 6, 10 с" in page.inner_text("body"), version == "B"
+                )
+                page.get_by_text("Выбрать Маяк").click()
+                self.assertFalse(verify(page, cfg["verify"]))
+                for name in ("Маяк", "Кедр"):
+                    page.get_by_text(f"Выбрать {name}").click()
+                    page.locator("#save").click()
+                    self.assertEqual(verify(page, cfg["verify"]), name == "Маяк")
+                page.context.close()
+
+    def test_report_queue_and_partial_usage(self):
+        cfg = self.scenario("tracker")
+        jobs = [
+            {
+                "id": i,
+                "mode": m,
+                "status": "queued",
+                "folder": None,
+                "version": "A",
+                "profile": "Новичок",
+                "rep": 0,
+            }
+            for i, m in enumerate(("vision", "compact"), 1)
+        ]
+        page = self.browser.new_page(viewport={"width": 390, "height": 844})
+        page.set_default_timeout(3000)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            url = (root / "index.html").as_uri()
+            render(root, cfg, jobs)
+            page.goto(url)
+            self.assertIn("не запущена", page.inner_text("#headline"))
+            self.assertFalse(page.is_visible("#stats"))
+            for job, status in zip(jobs, ["api_error", "success"]):
+                job.update(status=status, folder=f"{job['id']}/test")
+                folder = root / job["folder"]
+                folder.mkdir(parents=True)
+                usage = {"usage": {"prompt_tokens": 30, "completion_tokens": 2}}
+                (folder / "calls.jsonl").write_text(json.dumps(usage) + "\n")
+            with (root / "1/test/calls.jsonl").open("a") as f:
+                f.write('{"usage":null}\n')
+            render(root, cfg, jobs)
+            page.reload()
+            self.assertIn("Vision 0/1, Compact 1/1", page.inner_text("#headline"))
+            self.assertIn("≥ 32", page.inner_text("#chart"))
+            self.assertNotIn("%", page.inner_text("#headline"))
+            self.assertTrue(page.evaluate("document.body.scrollWidth <= innerWidth"))
+            page.locator(".strip .bad").click()
+            page.wait_for_selector("dialog[open]")
+            self.assertIn("Ошибка API", page.inner_text("#attempt"))
+            self.assertFalse(page.is_visible("#image"))
 
     def test_report_and_session(self):
         actions = iter([("type", 1, "урбанистов"), ("click", 3, ""), ("done", 0, "")])
@@ -323,6 +389,13 @@ class Browser(unittest.TestCase):
             page = self.browser.new_page()
             page.goto((root / "index.html").as_uri())
             page.set_default_timeout(3000)
+            page.locator(".preview").click()
+            page.wait_for_selector("dialog[open]")
+            self.assertTrue(
+                page.locator("#image").get_attribute("src").endswith("3.png")
+            )
+            page.keyboard.press("Escape")
+            page.wait_for_selector("dialog", state="hidden")
             page.locator('nav a[href="#paths"]').click()
             page.locator("#profile").select_option(label="Поиск")
             self.assertEqual(page.locator(".edge").count(), 4)
@@ -335,7 +408,7 @@ class Browser(unittest.TestCase):
                 page.locator("#image").get_attribute("src").endswith("check.png")
             )
             self.assertTrue(
-                page.locator("img").first.evaluate(
+                page.locator("#image").evaluate(
                     "async img=>{await img.decode();return img.naturalWidth===960}"
                 )
             )

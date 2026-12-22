@@ -12,7 +12,7 @@ from .engine import ROOT
 SOURCE = ("README.md", "ux.py", "requirements.txt", ".gitignore", ".env.example")
 FOLDERS = ("docs", "prompts", "scenarios", "sites", "tests", "ui", "uxdiff")
 EVIDENCE = re.compile(
-    r"(config\.json|index\.html|queue\.sqlite|compare\.json|(?:vision|compact)/(?:analysis\.json|calls\.jsonl)|\d+/[a-f0-9]+/(?:(?:\d+|check|last)\.png|(?:steps|calls)\.jsonl))"
+    r"(config\.json|index\.html|queue\.sqlite|compare\.json|(?:vision|compact)/(?:analysis\.json|calls\.jsonl)|\d+/[a-f0-9]+/(?:(?:\d+|check|last)\.png|(?:steps|calls|errors)\.jsonl))"
 )
 
 

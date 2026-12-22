@@ -9,36 +9,36 @@
 <body>
   <header><div class="wrap top">
     <a class="brand" href="#overview" aria-label="UX Diff, обзор"><svg width="34" height="28" viewBox="0 0 34 28" fill="none" aria-hidden="true"><path d="M1 14h10Q17 14 19 8T28 3h5" stroke="currentColor" stroke-width="4"/><path d="M1 14h10Q17 14 19 20t9 5h5" stroke="#c64620" stroke-width="4"/></svg>UX Diff</a>
-    <nav><a href="#overview">Обзор</a><a href="#paths">Маршруты</a><a href="#sessions">Сессии</a><a href="#cost">Токены</a></nav>
+    <nav aria-label="Разделы отчёта"><a href="#overview">Обзор</a><a href="#paths">Маршруты</a><a href="#sessions">Сессии</a><a href="#cost">Токены</a></nav>
     <span id="series" class="mono"></span>
   </div></header>
   <main class="wrap">
     <div id="overview" class="pane">
-      <div class="eyebrow" id="meta"></div><h1 id="headline"></h1><p id="goal"></p>
+      <h1 id="headline"></h1><p id="goal"></p><p id="meta" class="muted"></p>
       <div id="stats"></div>
       <div class="spread"><section><h2 id="chartTitle"></h2><div id="chart"></div><div id="decision"></div></section>
-        <section><h2>Разбор аналитика</h2><div id="insights"></div></section></div>
+        <section><h2>Наблюдения аналитика</h2><div id="insights"></div></section></div>
       <div class="row"><h2>Результаты по профилям</h2><a href="#paths">Карта маршрутов →</a></div><div id="profiles"></div>
     </div>
     <section id="paths" class="pane" hidden>
-      <div class="eyebrow">Путь к результату</div><h1>Маршруты</h1>
+      <h1>Маршруты</h1>
       <div id="filters" class="row"><select id="mode" aria-label="Режим"><option value="">Все режимы</option></select><select id="profile" aria-label="Профиль"><option value="">Все профили</option></select><select id="version" aria-label="Версия"><option value="">Все версии</option></select><span id="count"></span></div>
       <div id="graph"></div><div id="evidence" aria-live="polite"></div><div id="transitions"></div>
     </section>
     <section id="sessions" class="pane" hidden>
-      <div class="eyebrow">Браузерные попытки</div><h1>Сессии</h1>
+      <h1>Сессии</h1>
       <div class="row"><input type="search" id="search" placeholder="Номер или профиль" aria-label="Номер или профиль"><select id="status" aria-label="Исход"><option value="">Все исходы</option><option value="success">Успехи</option><option value="failed">Без успеха</option></select><span id="found"></span></div>
       <div id="list"></div>
     </section>
     <section id="cost" class="pane" hidden>
-      <div class="eyebrow">По данным API · usage</div><h1>Расход токенов</h1><div id="billing"></div>
+      <h1>Расход токенов</h1><div id="billing"></div>
     </section>
     <footer><span id="model"></span><a href="config.json">Конфигурация ↗</a></footer>
   </main>
   <dialog id="viewer" aria-labelledby="attempt">
     <div class="row toolbar"><b id="attempt"></b><button id="close" aria-label="Закрыть">Закрыть ×</button></div>
     <div class="inspect"><div><div id="about"></div><div id="steps"></div><div id="logs"></div></div>
-      <figure><a id="original" target="_blank" rel="noopener"><img id="image" alt="Снимок страницы"></a><figcaption id="caption"></figcaption></figure>
+      <figure><a id="original" title="Открыть снимок в полном размере" target="_blank" rel="noopener"><img id="image" alt="Снимок страницы"></a><figcaption id="caption"></figcaption></figure>
     </div>
   </dialog>
   <script type="application/json" id="payload">{{data}}</script>

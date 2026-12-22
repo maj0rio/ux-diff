@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Пульсар — журнал радиообсерватории</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --line: #334147;
+        --mint: #9aefbd;
+        --soft: #abbcc2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #10171b;
+        color: #f0f3f2;
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 1080px;
+        margin: auto;
+        padding: 0 4vw 28px;
+      }
+      header,
+      footer,
+      .band,
+      .axis,
+      .record {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+      }
+      header {
+        height: 68px;
+        border-bottom: 1px solid var(--line);
+        font-size: 21px;
+        font-weight: 600;
+      }
+      header svg {
+        width: 40px;
+        margin-right: -8px;
+        color: var(--mint);
+      }
+      code,
+      small,
+      .axis,
+      .record {
+        font:
+          13px/1.5 ui-monospace,
+          monospace;
+        color: var(--soft);
+      }
+      header code {
+        margin-left: auto;
+      }
+      h1 {
+        margin: 24px 0 4px;
+        font-size: 30px;
+        letter-spacing: -0.03em;
+        font-weight: 550;
+      }
+      p {
+        margin: 0 0 20px;
+        color: var(--soft);
+        font-size: 15px;
+      }
+      .band {
+        padding: 8px 0;
+        border-top: 1px solid var(--line);
+      }
+      .band:last-child {
+        border-bottom: 1px solid var(--line);
+      }
+      .band > div {
+        width: 136px;
+      }
+      strong {
+        display: block;
+        font-size: 20px;
+        font-weight: 550;
+      }
+      canvas {
+        width: 0;
+        flex: 1;
+        height: 92px;
+        background: #121e23;
+      }
+      button {
+        cursor: pointer;
+        font: 500 15px system-ui;
+        color: inherit;
+        border: 1px solid #53666e;
+        border-radius: 6px;
+        background: transparent;
+        min-height: 44px;
+        padding: 8px 16px;
+      }
+      .band button {
+        width: 152px;
+      }
+      button:hover:not(:disabled),
+      button[aria-pressed="true"] {
+        border-color: var(--mint);
+        color: var(--mint);
+        background: #19362c;
+      }
+      button:focus-visible {
+        outline: 3px solid #ffc171;
+        outline-offset: 3px;
+      }
+      .axis {
+        margin: 6px 172px 0 156px;
+        justify-content: space-between;
+        gap: 0;
+      }
+      footer {
+        margin: 20px 0;
+        justify-content: space-between;
+      }
+      #save {
+        background: var(--mint);
+        color: #102219;
+        border: 0;
+        min-width: 184px;
+      }
+      #save:hover:enabled {
+        background: #bbffd6;
+        color: #102219;
+      }
+      #save:disabled {
+        background: #29363c;
+        color: #a6b1b5;
+        cursor: default;
+      }
+      .record {
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      .record strong {
+        color: var(--mint);
+        font: inherit;
+      }
+      @media (max-width: 680px) {
+        .band {
+          flex-wrap: wrap;
+          gap: 8px;
+          justify-content: space-between;
+        }
+        .band > div {
+          width: auto;
+        }
+        canvas {
+          order: 3;
+          flex: 0 0 100%;
+        }
+        .axis {
+          margin: 4px 0;
+        }
+        footer {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        header code {
+          font-size: 11px;
+        }
+        header {
+          font-size: 17px;
+          gap: 12px;
+        }
+        .band button {
+          width: auto;
+        }
+        h1 {
+          font-size: 24px;
+        }
+        .record {
+          gap: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg viewBox="0 0 44 32" aria-hidden="true">
+          <path
+            d="M0 16h9l4-7 5 19 6-26 5 21 4-7h11"
+            stroke="currentColor"
+            stroke-width="2.5"
+            fill="none"
+          /></svg
+        >Пульсар<code>РТ-32 / 03:42 UTC</code>
+      </header>
+      <h1>Радиосигналы</h1>
+      <p>
+        Запись за 12 секунд. Выберите канал, чтобы добавить его в журнал
+        наблюдений.
+      </p>
+      <div id="bands"></div>
+      <div class="axis">
+        <span>0 с</span><span>3 с</span><span>6 с</span><span>9 с</span
+        ><span>12 с</span>
+      </div>
+      <footer>
+        <span id="status" role="status">Канал не выбран</span
+        ><button id="save" disabled>Записать в журнал</button>
+      </footer>
+      <div id="journal"></div>
+    </main>
+    <script>
+      const channels = [
+        { name: "Кедр", peaks: [2, 4, 10] },
+        { name: "Маяк", peaks: [2, 6, 10] },
+        { name: "Вега", peaks: [3, 9] },
+      ];
+      const captions = new URLSearchParams(location.search).has("captions");
+      const key = "pulsar.journal.v1";
+      const saved = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+      const statusLine = document.getElementById("status");
+      const save = document.getElementById("save");
+      let selected = null;
+
+      // Синтетическая запись: одинаковый шум и импульсы в обеих версиях.
+      function draw(canvas, peaks) {
+        const ctx = canvas.getContext("2d");
+        const w = (canvas.width = 1200),
+          h = (canvas.height = 184);
+        ctx.fillStyle = "#283940";
+        for (let x = 0; x < w; x += 50)
+          ctx.fillRect(x, 0, x % 300 === 0 ? 3 : 1, h);
+        for (let y = 10; y < h; y += 36) ctx.fillRect(0, y, w, 1);
+        ctx.strokeStyle = "#9aefbd";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let x = 0; x < w; x++) {
+          const noise =
+            5 * Math.sin(x * 3.1) +
+            4 * Math.cos(x * 0.67) +
+            3 * Math.sin(x * 0.18);
+          const signal = Math.max(
+            ...peaks.map((t) => Math.exp(-(((x - 100 * t) / 10) ** 2))),
+          );
+          ctx.lineTo(x, 154 + noise - 132 * signal);
+        }
+        ctx.stroke();
+      }
+      function showJournal() {
+        const journal = document.getElementById("journal");
+        journal.replaceChildren();
+        for (const { name } of channels) {
+          if (!saved.has(name)) continue;
+          const row = document.createElement("div");
+          row.className = "record";
+          const title = document.createElement("strong");
+          title.textContent = name;
+          row.append("В журнале", title, "03:42 UTC");
+          journal.append(row);
+        }
+      }
+      for (const { name, peaks } of channels) {
+        const row = document.createElement("div");
+        row.className = "band";
+        const label = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = name;
+        label.append(title);
+        if (captions) {
+          const note = document.createElement("small");
+          note.textContent = `Пики: ${peaks.join(", ")} с`;
+          label.append(note);
+        }
+        const canvas = document.createElement("canvas");
+        draw(canvas, peaks);
+        const button = document.createElement("button");
+        button.textContent = `Выбрать ${name}`;
+        button.setAttribute("aria-pressed", "false");
+        button.onclick = () => {
+          selected = name;
+          for (const b of document.querySelectorAll(".band button"))
+            b.setAttribute("aria-pressed", String(b === button));
+          save.disabled = saved.has(name);
+          statusLine.textContent = save.disabled
+            ? `${name} уже в журнале`
+            : `Выбран канал «${name}»`;
+        };
+        row.append(label, canvas, button);
+        document.getElementById("bands").append(row);
+      }
+      save.onclick = () => {
+        saved.add(selected);
+        localStorage.setItem(key, JSON.stringify([...saved]));
+        save.disabled = true;
+        statusLine.textContent = `Канал «${selected}» записан`;
+        showJournal();
+      };
+      showJournal();
+    </script>
+  </body>
+</html>

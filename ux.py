@@ -11,7 +11,9 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from uxdiff.engine import ROOT, BrowserError, ModelError, session, site_url
+from uxdiff.engine import ROOT, BrowserError, ModelError, append, session, site_url
+
+RETRYABLE_STATUSES = ("browser_error", "api_error", "check_error", "usage_missing")
 
 
 def connect(root):
@@ -90,8 +92,13 @@ def worker(root, cfg):
             except ModelError as e:
                 print("API:", e)
                 status = "api_error"
-            except BrowserError:
+            except BrowserError as exc:
                 status = "browser_error"
+                message = (
+                    str(exc).splitlines()[0][:400] if str(exc) else type(exc).__name__
+                )
+                append(folder / "errors.jsonl", {"stage": "browser", "error": message})
+                print(f"Сессия {job['id']}: {message}", flush=True)
             finally:
                 for context in browser.contexts:
                     context.close()
@@ -126,6 +133,12 @@ def run(root, args):
         db = connect(root)
         # Серия уже заблокирована в main: running остались от прерванного запуска.
         db.execute("UPDATE jobs SET status='queued' WHERE status='running'")
+        if getattr(args, "retry_errors", False):
+            # Повтор технических ошибок только по явной команде: сайт мог сохранить данные.
+            db.executemany(
+                "UPDATE jobs SET status='queued' WHERE status=?",
+                [(s,) for s in RETRYABLE_STATUSES],
+            )
         db.close()
         with ThreadPoolExecutor(args.workers) as pool:
             futures = [pool.submit(worker, root, cfg) for _ in range(args.workers)]
@@ -137,6 +150,14 @@ def run(root, args):
     if args.command == "analyze":
         analyze(root, cfg, jobs)
     render(root, cfg, jobs)
+    if args.command == "run":
+        queued = sum(j["status"] == "queued" for j in jobs)
+        errors = sum(j["status"] in RETRYABLE_STATUSES for j in jobs)
+        if queued or errors:
+            print(
+                f"Осталось в очереди: {queued}. Технические ошибки: {errors}. Повтор: run {root.name} --retry-errors"
+            )
+            return 1
     if args.command == "compare":
         result = compare(jobs, args.compare_mode)
         print(json.dumps(result, ensure_ascii=False))
@@ -168,7 +189,14 @@ def main():
     cli.add_argument("--repeats", type=int, default=1)
     cli.add_argument("--workers", type=int, default=1)
     cli.add_argument("--compare-mode", default="compact", choices=["vision", "compact"])
+    cli.add_argument(
+        "--retry-errors",
+        action="store_true",
+        help="run: вернуть в очередь технически неудачные попытки. Может повторить запись на сайте.",
+    )
     args = cli.parse_args()
+    if args.retry_errors and args.command != "run":
+        cli.error("--retry-errors доступен только для run")
     if (
         not re.fullmatch("[a-zA-Z0-9_-]+", args.name)
         or min(args.workers, args.repeats) < 1

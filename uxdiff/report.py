@@ -101,7 +101,7 @@ def evidence(root, job):
         c for log in (root / str(job["id"])).glob("*/calls.jsonl") for c in records(log)
     ]
     folder = job["folder"]
-    files = ["last.png", "check.png", "steps.jsonl", "calls.jsonl"]
+    files = ["last.png", "check.png", "steps.jsonl", "calls.jsonl", "errors.jsonl"]
     links = [f for f in files if folder and (root / folder / f).exists()]
     trace = [
         {k: s[k] for k in ("step", "label", "action", "screen")}

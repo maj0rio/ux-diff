@@ -5,6 +5,7 @@ import json
 import time
 import urllib.request as http
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as BrowserError
@@ -78,12 +79,35 @@ def ask(folder, model, prompt, schema, images=(), timeout=40, role="agent"):
         json.dumps(body).encode(),
         {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
     )
-    item = {
-        "role": role,
-        "model": model,
-        "images": [i.name for i in images],
-        "usage": None,
-    }
+    deadline = time.monotonic() + timeout
+    for attempt in range(1, 4):
+        item = {
+            "role": role,
+            "model": model,
+            "images": [i.name for i in images],
+            "usage": None,
+            "attempt": attempt,
+        }
+        try:
+            return _request(
+                folder, req, schema, item, max(0.001, deadline - time.monotonic())
+            )
+        except ModelError as exc:
+            # Повторяется запрос к модели, а не действие в браузере.
+            delay = 2 ** (attempt - 1)
+            if (
+                str(exc) not in {"502", "503", "504"}
+                or attempt == 3
+                or time.monotonic() + delay >= deadline
+            ):
+                raise
+            print(f"API: {exc}, повтор {attempt}/2 через {delay} с", flush=True)
+            time.sleep(delay)
+            if time.monotonic() >= deadline:
+                raise
+
+
+def _request(folder, req, schema, item, timeout):
     start = time.monotonic()
     try:
         with http.build_opener(NoRedirect).open(req, timeout=timeout) as response:
@@ -101,6 +125,8 @@ def ask(folder, model, prompt, schema, images=(), timeout=40, role="agent"):
         IndexError,
         AttributeError,
     ) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
         item["error"] = str(getattr(exc, "code", type(exc).__name__))
         raise ModelError(item["error"]) from None
     finally:
@@ -335,7 +361,13 @@ def execute(page, a, controls):
                 except BrowserError:
                     return "invalid date or time"
                 return label
-            if not el.is_editable():
+            # На обычном div или body is_editable() выбрасывает исключение.
+            if (
+                not el.evaluate(
+                    'e => e.isContentEditable || e.matches("input,textarea")'
+                )
+                or not el.is_editable()
+            ):
                 return "промах"
         finally:
             el.dispose()
@@ -374,7 +406,11 @@ def session(browser, folder, cfg, job, policy=decide):
             reason = "time_limit"
             break
         a = policy(folder, cfg, job["profile"], history, screen, view, remaining)
-        inp, out, missing = usage(records(folder / "calls.jsonl"))
+        # Сбой шлюза не отменяет следующий корректный ответ. Для отчёта
+        # пропуски usage сохраняются, поэтому цена успеха останется неизвестной.
+        calls = records(folder / "calls.jsonl")
+        inp, out, _ = usage(calls)
+        missing = usage(calls[-1:])[2]
         if missing or inp + out > cfg["tokens"] or time.monotonic() > deadline:
             reason = (
                 "usage_missing"
@@ -384,7 +420,21 @@ def session(browser, folder, cfg, job, policy=decide):
                 else "time_limit"
             )
             break
-        label = execute(page, a, controls)
+        try:
+            label = execute(page, a, controls)
+        except BrowserError as exc:
+            append(
+                folder / "steps.jsonl",
+                {
+                    "step": n,
+                    "screen": screen.name,
+                    "action": a,
+                    "label": "browser_error",
+                    "view": view,
+                    "error": str(exc).splitlines()[0][:400],
+                },
+            )
+            raise
         inspect = a["action"] == "inspect"
         history.append(a)
         append(
@@ -406,6 +456,10 @@ def session(browser, folder, cfg, job, policy=decide):
     try:
         passed = verify(page, cfg["verify"])
         page.screenshot(path=folder / "check.png")
-    except BrowserError:
+    except BrowserError as exc:
+        append(
+            folder / "errors.jsonl",
+            {"stage": "verify", "error": str(exc).splitlines()[0][:400]},
+        )
         return "check_error"
     return "success" if passed else "failed" if reason == "done" else reason

@@ -28,7 +28,10 @@ const effort = (rows) => {
 };
 const unique = (k) => [...new Set(sessions.map((s) => s[k]))].sort();
 const versions = unique("version"),
-  modes = Object.keys(data.modes);
+  modes = ["vision", "compact"].filter((m) => data.modes[m]);
+const modeName = (m) => (m === "vision" ? "Vision" : "Compact");
+const known = (value, partial) =>
+  partial ? (value ? `≥ ${fmt(value)}` : "Нет данных") : fmt(value);
 const variant = (v) => (data.variants[v] ? v + " · " + data.variants[v] : v);
 function make(parent, tag, text = "", cls = "") {
   const el = document.createElement(tag);
@@ -62,14 +65,18 @@ function stats(rows, extras = []) {
     input = sum(calls, "input"),
     output = sum(calls, "output"),
     success = wins(rows).length;
-  const incomplete = sum(calls, "missing") > 0 || rows.some((r) => !r.calls);
+  const missing = sum(calls, "missing");
+  const noCalls = rows.filter((r) => !r.calls).length;
+  const incomplete = missing > 0 || noCalls > 0;
   return {
+    missing,
+    noCalls,
     input,
     output,
     total: input + output,
     incomplete,
     success,
-    rate: success + "/" + rows.length,
+    rate: rows.length ? `${success}/${rows.length}` : "Нет сессий",
     per: success && !incomplete ? (input + output) / success : null,
   };
 }
@@ -84,29 +91,132 @@ function metric(value, title) {
   make(el, "strong", value);
   make(el, "span", title);
 }
-function bar(name, value, max) {
+function bar(name, value, max, caption = "", partial = false, rows = []) {
   const row = make($("chart"), "div", "", "measure");
   make(row, "span", name);
-  make(row, "b", fmt(value));
-  const line = make(make(row, "div", "", "track"), "div");
-  line.style.width = (max > 0 ? (100 * value) / max : 0) + "%";
+  make(
+    row,
+    "b",
+    value === null && !partial ? "Нет успехов" : known(value, partial),
+  );
+  if (value > 0 && max > 0) {
+    const line = make(make(row, "div", "", "track"), "div");
+    line.style.width = (100 * value) / max + "%";
+  }
+  if (rows.length) {
+    const result = make(row, "div", "", "result");
+    make(result, "span", `Успехи: ${stats(rows).rate}`);
+    // Каждое деление открывает конкретную сессию, а не усреднённый путь.
+    if (rows.length <= 60) {
+      const strip = make(result, "div", "", "strip");
+      for (const r of rows) {
+        const a = link(strip, "", `#j${r.id}`);
+        a.className =
+          r.status === "success"
+            ? "ok"
+            : r.status === "running"
+              ? "muted"
+              : "bad";
+        a.title = `Сессия №${r.id} · ${r.profile} · ${label(r.status)}`;
+        a.setAttribute("aria-label", a.title);
+      }
+    }
+  }
+  if (caption) make(row, "small", caption);
+}
+
+function tokenChart(vision, compact) {
+  // Обе шкалы всегда показывают одну метрику. Неизвестная цена не равна нулю.
+  const perSuccess = vision.per !== null && compact.per !== null;
+  $("chartTitle").textContent = perSuccess
+    ? "Токены на подтверждённый успех"
+    : series.incomplete
+      ? "Известный расход токенов"
+      : "Всего токенов по режимам";
+  const amount = (s) =>
+    perSuccess ? s.per : s.incomplete && !s.total ? null : s.total;
+  const max = Math.max(amount(vision), amount(compact));
+  for (const [mode, s] of [
+    ["vision", vision],
+    ["compact", compact],
+  ]) {
+    const rows = modeRows(mode);
+    if (!rows.length) continue;
+    const notes = [];
+    if (!perSuccess) {
+      if (s.missing) notes.push(`Вызовов без статистики: ${s.missing}`);
+      if (s.noCalls) notes.push(`Сессий без вызовов: ${s.noCalls}`);
+      if (s.per !== null) notes.push(`На успех: ${fmt(s.per)}`);
+    }
+    bar(modeName(mode), amount(s), max, notes.join(" · "), s.incomplete, rows);
+  }
+  if (!perSuccess && modeRows("vision").length && modeRows("compact").length)
+    make(
+      $("chart"),
+      "p",
+      series.incomplete
+        ? "Статистика неполная. Знак ≥ показывает минимальный расход с учётом повторов и анализа."
+        : "Для сравнения нужны успешные сессии в обоих режимах.",
+      "muted",
+    );
+  link($("chart"), "Расход по источникам →", "#cost");
+}
+function insight(m, note) {
+  const block = make($("insights"), "article");
+  const r = sessions.find((r) => r.id === note.session && r.mode === m);
+  const step = r?.steps.find((s) => s.step === note.step);
+  const text = make(block, "div");
+  make(text, "h3", modeName(m));
+  make(text, "p", note.summary);
+  if (!step) return;
+  const href = `#s${r.id}-${step.step}`;
+  link(text, `Сессия №${r.id} · шаг ${step.step} →`, href);
+  if (!r.folder || !step.screen) return;
+  const frame = link(block, "", href);
+  frame.className = "preview";
+  const img = make(frame, "img");
+  img.alt = `Перед шагом ${step.step}: ${label(step.label)}`;
+  img.onerror = () => frame.remove();
+  img.src = `${r.folder}/${step.screen}`;
+  make(frame, "span", `${step.step}. ${label(step.label)}`);
 }
 function overview() {
   document.title = `${data.name} · UX Diff`;
-  $("series").textContent = "Серия / " + data.name;
-  $("meta").textContent =
-    `${modes.join(" + ")} · профилей: ${unique("profile").length}` +
-    (data.queued ? ` · в очереди: ${data.queued}` : "");
-  $("goal").textContent = data.goal;
+  $("series").textContent = data.name;
+  $("meta").textContent = [
+    modes.map(modeName).join(" / "),
+    versions.length === 1
+      ? `Версия ${versions[0]}`
+      : versions.length
+        ? `Версии ${versions.join(", ")}`
+        : "",
+    unique("profile").join(", "),
+    data.queued ? `В очереди: ${fmt(data.queued)}` : "",
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
+  $("goal").textContent = data.goal
+    .replaceAll("{case}", "[профиль–повтор]")
+    .replaceAll("{session}", "[ID попытки]");
+  $("goal").title = data.goal;
   $("model").textContent =
     `Агент: ${data.model}   /   Аналитик: ${data.analyst}`;
-  metric(series.rate, "Подтверждённые успехи");
-  metric(fmt(effort(sessions)), "Действий на успешный путь");
-  metric(
-    fmt(series.total),
-    series.incomplete ? "Известный расход" : "Всего токенов",
-  );
-  metric(fmt(series.per), "Токенов на успех");
+  if (!sessions.length) {
+    $("headline").textContent = "Серия ещё не запущена";
+    $("stats").hidden = true;
+    document
+      .querySelectorAll("#overview .spread, #overview .row, #profiles")
+      .forEach((el) => (el.hidden = true));
+    return;
+  }
+  metric(series.rate, "Успешные сессии");
+  if (series.success) metric(fmt(effort(sessions)), "Действий на успех");
+  else metric(fmt(sum(sessions, "actions")), "Всего действий");
+  metric(known(series.total, series.incomplete), "Всего токенов");
+  if (series.missing) metric(fmt(series.missing), "Вызовов без статистики");
+  else if (series.noCalls) metric(fmt(series.noCalls), "Сессий без вызовов");
+  else if (series.success) metric(fmt(series.per), "Токенов на успех");
+  else metric(fmt(sum(sessions, "calls")), "Вызовы агентов");
   let headline = "Результаты проверки";
   if (modes.length === 2) {
     const a = modeStats("vision"),
@@ -114,22 +224,15 @@ function overview() {
     const balanced =
       modeRows("vision").length === modeRows("compact").length &&
       a.success === b.success;
-    if (!balanced) headline = "Режимы дали разные результаты";
+    headline = `Успешные сессии: Vision ${a.rate}, Compact ${b.rate}`;
     if (balanced && a.per > 0 && b.per !== null && !data.queued) {
       const diff = 100 * (b.per / a.per - 1);
       headline =
         diff === 0
-          ? "Расход на успех совпал"
-          : `Compact: на ${fmt(Math.abs(diff))}% ${diff < 0 ? "меньше" : "больше"} токенов на успех`;
+          ? "Vision и Compact потратили поровну токенов на успех"
+          : `Compact: на ${fmt(Math.abs(diff))}% ${diff < 0 ? "меньше" : "больше"} токенов на успех, чем Vision`;
     }
-    $("chartTitle").textContent = "Токены на подтверждённый успех";
-    for (const m of ["vision", "compact"])
-      bar(
-        `${m} · ${modeStats(m).rate} успехов`,
-        modeStats(m).per,
-        Math.max(a.per, b.per),
-      );
-    link($("chart"), "Расход с учётом анализа →", "#cost");
+    tokenChart(a, b);
   } else if (versions.includes("A") && versions.includes("B")) {
     const rows = (v) => sessions.filter((r) => r.version === v),
       a = effort(rows("A")),
@@ -145,11 +248,7 @@ function overview() {
       headline = `Задачу выполнили ${series.success} из ${sessions.length} агентов`;
     $("chartTitle").textContent = "Действия в успешных сессиях";
     for (const v of ["A", "B"])
-      bar(
-        `${variant(v)} · ${stats(rows(v)).rate}`,
-        effort(rows(v)),
-        Math.max(a, b),
-      );
+      bar(variant(v), effort(rows(v)), Math.max(a, b), "", false, rows(v));
     make(
       $("chart"),
       "small",
@@ -167,7 +266,10 @@ function overview() {
       );
     if (!sessions.length) make($("chart"), "p", "Браузеры ещё не запускались.");
   }
-  $("headline").textContent = headline;
+  $("headline").textContent =
+    data.queued || sessions.some((r) => r.status === "running")
+      ? `Серия не завершена: ${fmt(series.success)} успешных сессий`
+      : headline;
   for (const m of modes) {
     const { decision: d, note } = data.modes[m];
     if (versions.includes("A") && versions.includes("B")) {
@@ -179,30 +281,64 @@ function overview() {
       make(
         $("decision"),
         "p",
-        `${m} · ${desc[d.decision]}. ` +
+        `${modeName(m)} · ${desc[d.decision]}. ` +
           (d.pairs
             ? `Пар: ${d.pairs}. Δ успехов: ${fmt(100 * d.delta)} п.п. · p = ${d.p.toLocaleString("ru-RU", { maximumSignificantDigits: 4 })}`
             : "Проверьте пары и технические ошибки."),
         d.code === 1 ? "bad" : "",
       );
     }
-    if (note) {
-      const block = make($("insights"), "article");
-      make(block, "span", m, "eyebrow");
-      make(block, "p", note.summary);
-      link(
-        block,
-        `Сессия №${note.session} · шаг ${note.step} →`,
-        `#s${note.session}-${note.step}`,
-      );
-    }
+    if (note) insight(m, note);
   }
-  if (!$("insights").children.length)
+  if (versions.length > 1 && modes.length > 1) {
+    // Аналитик работает сразу по режиму: его расход нельзя отнести к одной версии.
+    const box = $("insights");
+    const notes = [...box.children];
+    box.replaceChildren();
+    box.previousElementSibling.textContent = "Сравнение версий";
+    const lines = [];
+    for (const v of versions) {
+      for (const m of modes) {
+        const rows = modeRows(m).filter((r) => r.version === v);
+        if (!rows.length) continue;
+        const s = stats(rows);
+        const requests = rows.reduce(
+          (n, r) =>
+            n +
+            r.steps.filter((step) => step.action.action === "inspect").length,
+          0,
+        );
+        lines.push([
+          variant(v),
+          modeName(m),
+          s.rate,
+          m === "compact" ? requests : "—",
+          known(s.total, s.incomplete),
+        ]);
+      }
+    }
+    table(box, ["Версия", "Режим", "Успехи", "Запросы кадра", "Токены"], lines);
     make(
-      $("insights"),
+      box,
       "p",
-      "Для этой серии нет сохранённого анализа.",
+      "Токены агентов без анализа. Запросы кадра — команды inspect в последних попытках Compact. Vision получает кадр на каждом шаге.",
+      "muted",
     );
+    if (notes.length) {
+      make(box, "h2", "Наблюдения аналитика");
+      box.append(...notes);
+    }
+  } else if (!$("insights").children.length) {
+    $("insights").previousElementSibling.textContent = "Последняя сессия";
+    const r = sessions.at(-1);
+    const step = r.steps.at(-1);
+    insight(r.mode, {
+      session: r.id,
+      step: step?.step,
+      summary: `${r.profile} · ${label(r.status)}. Действий: ${r.actions}.`,
+    });
+    make($("insights"), "small", "Анализ не сохранён");
+  }
   const groups = new Map();
   for (const r of sessions) {
     let key = JSON.stringify([r.profile, r.mode, r.version]);
@@ -224,7 +360,7 @@ function overview() {
       const r = rows[0];
       return [
         r.profile,
-        r.mode,
+        modeName(r.mode),
         r.version,
         stats(rows).rate,
         rows.filter((x) => x.status === "browser_error").length,
@@ -241,11 +377,15 @@ function overview() {
     );
 }
 function billing() {
+  if (!sessions.length) {
+    make($("billing"), "p", "Нет запущенных сессий", "muted");
+    return;
+  }
   const row = (name, s) => [
     name,
-    fmt(s.input),
-    fmt(s.output),
-    fmt(s.total),
+    known(s.input, s.incomplete),
+    known(s.output, s.incomplete),
+    known(s.total, s.incomplete),
     s.rate,
     fmt(s.per),
     s.incomplete ? "Пропуск" : "Полные",
@@ -254,14 +394,15 @@ function billing() {
     $("billing"),
     ["Режим", "Вход", "Выход", "Всего", "Успехи", "На успех", "Данные"],
     [
-      ...modes.map((m) => row(m, modeStats(m))),
+      ...modes.map((m) => row(modeName(m), modeStats(m))),
       ...(modes.length > 1 ? [row("Серия", series)] : []),
     ],
   );
   make(
     $("billing"),
     "p",
-    "В итог входят все попытки и анализ. При нуле успехов или неполных данных цена успеха не выводится. Профили заданы вручную.",
+    "В итог входят повторы и анализ. Расход на успех считаем только при полной статистике и хотя бы одной успешной сессии.",
+    "muted",
   );
   make($("billing"), "h2", "Из чего складывается расход");
   const parts = [];
@@ -273,24 +414,25 @@ function billing() {
       const i = sum(rows, "input"),
         o = sum(rows, "output");
       parts.push([
-        m + " · " + role,
+        modeName(m) + " · " + role,
         sum(rows, "calls"),
-        fmt(i),
-        fmt(o),
-        fmt(i + o),
+        known(i, sum(rows, "missing")),
+        known(o, sum(rows, "missing")),
+        known(i + o, sum(rows, "missing")),
         sum(rows, "missing"),
       ]);
     }
   }
   table(
     $("billing"),
-    ["Источник", "Вызовы", "Вход", "Выход", "Всего", "Нет usage"],
+    ["Источник", "Вызовы", "Вход", "Выход", "Всего", "Без статистики"],
     parts,
   );
   make(
     $("billing"),
     "p",
-    "Вызовы прошлых попыток входят в расход исходной сессии. Один старт — одно задание в очереди.",
+    "Вызовы прошлых попыток учтены в исходной сессии.",
+    "muted",
   );
   link($("billing"), "Расход по каждой сессии →", "#sessions");
 }
@@ -304,6 +446,17 @@ function list() {
   );
   $("found").textContent = "Показано: " + rows.length;
   $("list").replaceChildren();
+  if (!rows.length) {
+    make(
+      $("list"),
+      "p",
+      sessions.length
+        ? "Нет сессий с такими параметрами"
+        : "Нет запущенных сессий",
+      "muted",
+    );
+    return;
+  }
   table(
     $("list"),
     [
@@ -321,7 +474,7 @@ function list() {
       link(null, "№" + r.id + " →", "#j" + r.id),
       r.profile,
       r.version,
-      r.mode,
+      modeName(r.mode),
       make(
         null,
         "span",
@@ -329,11 +482,9 @@ function list() {
         r.status === "success" ? "ok" : "bad",
       ),
       r.actions,
-      fmt(r.input),
-      fmt(r.output),
-      !r.calls
-        ? "Без вызовов"
-        : fmt(r.input + r.output) + (r.missing ? " · пропуск" : ""),
+      known(r.input, r.missing || !r.calls),
+      known(r.output, r.missing || !r.calls),
+      !r.calls ? "Без вызовов" : known(r.input + r.output, r.missing),
     ]),
   );
 }
@@ -348,6 +499,10 @@ function paths() {
   $("evidence").replaceChildren();
   $("count").textContent = "Сессий: " + rows.length;
   transitionTable(rows);
+  if (!rows.length) {
+    make($("graph"), "p", "Нет маршрутов для выбранных условий", "muted");
+    return;
+  }
   const paths = new Map();
   for (const r of rows) {
     const key = JSON.stringify([
@@ -361,7 +516,7 @@ function paths() {
   make(
     $("graph"),
     "p",
-    "Строка — путь по подписям действий. Выберите шаг или переход для просмотра кадров. Толщина линии показывает частоту.",
+    "Чем чаще встречался путь, тем толще линия. Выберите шаг или переход, чтобы открыть кадры.",
     "muted",
   );
   for (const batch of [...paths.values()].sort(
@@ -473,12 +628,17 @@ function inspect(r, n) {
     "check.png": "После перезагрузки",
     "steps.jsonl": "Журнал",
     "calls.jsonl": "Вызовы",
+    "errors.jsonl": "Ошибки",
   };
   for (const f of r.files) {
     if (f.endsWith(".png")) frames.push([f, files[f], files[f]]);
     else link($("logs"), files[f], r.folder + "/" + f);
   }
   $("image").hidden = !frames.length;
+  if (!frames.length) {
+    $("image").removeAttribute("src");
+    $("original").removeAttribute("href");
+  }
   $("caption").textContent = "Кадров нет";
   function show(i) {
     const [file, , caption] = frames[i];
@@ -494,6 +654,9 @@ function inspect(r, n) {
   });
   if (frames.length) show(n > 0 && n <= frames.length ? n - 1 : 0);
   if (!$("viewer").open) $("viewer").showModal();
+  $("steps")
+    .querySelector("[aria-current]")
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 let pane = "overview";
 function route() {
@@ -525,7 +688,8 @@ $("viewer").onclose = () => {
     history.replaceState(null, "", "#" + pane);
 };
 for (const k of ["mode", "profile", "version"]) {
-  for (const val of unique(k)) $(k).add(new Option(val, val));
+  for (const val of unique(k))
+    $(k).add(new Option(k === "mode" ? modeName(val) : val, val));
   $(k).onchange = paths;
 }
 $("search").oninput = list;
