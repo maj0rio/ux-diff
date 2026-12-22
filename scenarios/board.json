@@ -1,0 +1,19 @@
+{
+  "url": "http://127.0.0.1:8765/board.html",
+  "goal": "Создай задачу «Сверить план {session}» со сроком 2027-05-16 и высоким приоритетом.",
+  "profiles": {"Участник команды":"Проверяешь значения полей перед созданием записи."},
+  "model": "openai/gpt-6-luna",
+  "analyst": "openai/gpt-6.1-sol",
+  "forms": true,
+  "start_ready": "ul[data-loaded=true]",
+  "steps": 10,
+  "seconds": 120,
+  "tokens": 16000,
+  "verify": {
+    "ready": "ul[data-loaded=true]",
+    "selector": "li",
+    "allow_other_rows": true,
+    "exact": ["Сверить план {session}", "Высокий"],
+    "attributes": [{"selector":"time", "name":"datetime", "equals":"2027-05-16"}]
+  }
+}

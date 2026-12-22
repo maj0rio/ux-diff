@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UX Diff · Защита</title>
+    <link rel="stylesheet" href="ui/report.css" />
+    <style>
+      main {
+        padding-bottom: 50px !important;
+      }
+      .top {
+        min-height: 70px;
+      }
+      h1 {
+        max-width: 920px;
+        margin: 52px 0 18px;
+      }
+      .intro {
+        font-size: 19px;
+        color: var(--muted);
+        max-width: 740px;
+        margin-bottom: 44px;
+      }
+      article {
+        display: grid;
+        grid-template-columns: 58px 1fr 1.2fr;
+        gap: 25px;
+        padding: 24px 0;
+        border-top: 1px solid var(--line);
+        align-items: baseline;
+      }
+      article:hover {
+        border-color: var(--ink);
+      }
+      article h2 {
+        font-size: 23px;
+        margin: 0;
+      }
+      article p {
+        margin: 0 0 8px;
+      }
+      article p a {
+        font-size: 14px;
+        color: var(--rust);
+        margin-right: 15px;
+      }
+      .top .mono {
+        text-transform: none;
+      }
+      footer {
+        margin-top: 24px;
+      }
+      @media (max-width: 720px) {
+        article {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        h1 {
+          margin-top: 28px;
+        }
+        .top .mono {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <span class="brand"
+          ><svg
+            width="34"
+            height="28"
+            viewBox="0 0 34 28"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M1 14h10Q17 14 19 8T28 3h5"
+              stroke="currentColor"
+              stroke-width="4"
+            />
+            <path
+              d="M1 14h10Q17 14 19 20t9 5h5"
+              stroke="#c64620"
+              stroke-width="4"
+            /></svg
+          >UX Diff</span
+        ><span class="mono"
+          >Локальная демонстрация / без запросов к модели</span
+        >
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>Все справились. Зачем тогда смотреть на маршруты?</h1>
+      <p class="intro">
+        100 агентов сохранили встречу. В одной версии хватило клика, в другой
+        понадобилось подтверждение. Два агента едва не сохранили ещё и соседнюю
+        встречу.
+      </p>
+      <article>
+        <span class="eyebrow">01</span>
+        <h2><a href="runs/hundred/index.html">100 сессий на афише →</a></h2>
+        <div>
+          <p>
+            Обе версии: 50 из 50. Сравните путь в один клик с путём в два или
+            четыре. На четвёртом кадре №3 видна другая встреча.
+          </p>
+          <p>
+            <a href="runs/hundred/index.html#paths">Маршруты</a
+            ><a href="runs/hundred/index.html#s3-3">№3 · шаг 3</a
+            ><a href="runs/hundred/index.html#s43-4">№43 · шаг 4</a>
+          </p>
+        </div>
+      </article>
+      <article>
+        <span class="eyebrow">02</span>
+        <h2><a href="runs/benchmark/index.html">На 55,49% меньше токенов →</a></h2>
+        <div>
+          <p>
+            Одна версия сайта, два профиля, три повтора. Оба режима справились 6 раз из 6. Оба аналитика нашли подтверждение на шаге 2.
+          </p>
+          <p>
+            <a href="runs/benchmark/index.html#cost">Расход</a><a href="runs/benchmark/index.html#s1-2">Vision · шаг 2</a><a href="runs/benchmark/index.html#s2-2">Compact · шаг 2</a>
+          </p>
+        </div>
+      </article>
+      <article>
+        <span class="eyebrow">03</span>
+        <h2><a href="runs/pilot/index.html#s3-2">Ошибка агента →</a></h2>
+        <div>
+          <p>
+            Флажок выключен, но ранний вариант наблюдения передал «on». Покажите
+            журнал рядом с кадром. Это ошибка симулятора, не сайта.
+          </p>
+          <p>
+            <a href="runs/confirm/index.html"
+              >Другой пример: 5 отказов до сохранения</a
+            >
+          </p>
+        </div>
+      </article>
+      <article>
+        <span class="eyebrow">04</span>
+        <h2>
+          <a href="runs/board/index.html#j1">Перенос на трекер →</a>
+        </h2>
+        <div>
+          <p>
+            Агент заполнил название, срок и приоритет. Откройте «После перезагрузки»:
+            проверку выполняет код, а не модель.
+          </p>
+          <p><a href="scenarios/board.json">Сценарий и проверка</a><a href="runs/tracker-demo/index.html#j1">Простая форма</a></p>
+        </div>
+      </article>
+      <footer>
+        Все примеры — реальные браузерные сессии с синтетическими
+        пользователями.<a href="runs/save/index.html">Малая серия A/B →</a>
+      </footer>
+    </main>
+  </body>
+</html>

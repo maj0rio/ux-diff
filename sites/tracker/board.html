@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>Рабочий план</title>
+<style>
+body{font:17px/1.5 system-ui;color:#17283a;margin:5vh auto;max-width:720px;background:#eff3f5}main{background:white;padding:28px;border-radius:12px}input,button,select{font:inherit;border:1px solid #aebcc7;border-radius:7px;padding:8px 12px;background:white}button{background:#234e78;color:white;cursor:pointer}form{margin-top:20px}label{display:block;margin-bottom:16px}input,select{display:block;margin-top:3px}input[type=text]{width:90%}li{padding:10px 0;border-bottom:1px solid #ccd4db}time{margin-left:10px;color:#42586b}h1{font-size:26px;margin-top:0}
+</style>
+<main>
+<h1>План команды</h1>
+<button id="add">Добавить задачу</button>
+<form hidden>
+<label>Что сделать<input name="task" type="text" required></label>
+<label>Срок<input name="due" type="date" required></label>
+<label>Приоритет<select name="priority" required><option>Обычный</option><option>Высокий</option><option>Низкий</option></select></label>
+<button type="submit">Создать задачу</button>
+</form>
+<ul></ul>
+</main>
+<script>
+const form=document.querySelector('form'),add=document.querySelector('#add');
+const tasks=JSON.parse(localStorage.getItem('board')||'null')||[{task:'Обновить макет',due:'2027-05-10',priority:'Обычный'}];
+add.onclick=()=>{add.hidden=true;form.hidden=false};
+form.onsubmit=e=>{e.preventDefault();tasks.push(Object.fromEntries(new FormData(form)));localStorage.setItem('board',JSON.stringify(tasks));location.reload()};
+setTimeout(()=>{
+ for(const row of tasks){
+  const li=document.createElement('li'),due=document.createElement('time');
+  li.append(row.task,' · ',row.priority);due.dateTime=row.due;due.textContent=row.due.split('-').reverse().join('.');li.append(' · ',due);document.querySelector('ul').append(li);
+ }
+ document.querySelector('ul').dataset.loaded='true';
+},350);
+</script>
+</html>

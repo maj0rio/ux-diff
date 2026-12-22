@@ -1,0 +1,17 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Планер</title>
+<style>
+body{font:18px system-ui;color:#262243;margin:8% auto;max-width:680px;background:#f4f4fa}
+input,button,li{font:inherit;padding:12px;border:1px solid #ccc;border-radius:10px;margin:6px 0;background:white}
+button{background:#5345bf;color:white;cursor:pointer}input{display:block;width:94%}ul{padding:0;list-style:none}
+</style>
+<h1>Мои задачи</h1><button id="add">+ Новая задача</button>
+<form hidden><label>Название<input required placeholder="Название задачи"></label>
+<label>Срок<input required pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" placeholder="ГГГГ-ММ-ДД"></label>
+<button>Создать</button></form><ul></ul>
+<script>
+const form=document.querySelector('form'), add=document.querySelector('#add');
+const tasks=JSON.parse(localStorage.getItem('tasks')||'[]');
+for(const task of tasks){const item=document.createElement('li');item.textContent=task.join(' · ');document.querySelector('ul').append(item)}
+add.onclick=()=>{form.hidden=false;add.hidden=true};
+form.onsubmit=e=>{e.preventDefault();tasks.push([form.elements[0].value,form.elements[1].value]);localStorage.setItem('tasks',JSON.stringify(tasks));location.reload()};
+</script></html>
