@@ -6,6 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -118,6 +119,13 @@ class Metrics(unittest.TestCase):
             ):
                 analyze(root, CFG, [job])
 
+    def test_plan_rejects_missing_version_before_creating_queue(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "new"
+            with self.assertRaisesRegex(ValueError, "urls.unknown"):
+                plan(root, CFG, ["unknown"], ["compact"], 1)
+            self.assertFalse(root.exists())
+
     def test_queue(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp) / "demo"
@@ -147,6 +155,12 @@ class Metrics(unittest.TestCase):
 class Browser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Поднимаем настоящий HTTP-сервер на свободном порту только для тестов.
+        handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT / "sites"))
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(cls.server.shutdown)
         cls.pw = sync_playwright().start()
         cls.browser = cls.pw.chromium.launch()
 
@@ -159,8 +173,35 @@ class Browser(unittest.TestCase):
         for c in self.browser.contexts:
             c.close()
 
+    def scenario(self, name):
+        cfg = json.loads((ROOT / "scenarios" / f"{name}.json").read_text())
+
+        def local(url):
+            return (
+                urlsplit(url)
+                ._replace(netloc=f"127.0.0.1:{self.server.server_port}")
+                .geturl()
+            )
+
+        cfg["url"] = local(cfg["url"])
+        cfg["urls"] = {v: local(url) for v, url in cfg.get("urls", {}).items()}
+        return cfg
+
+    def test_custom_site_and_viewport(self):
+        cfg = self.scenario("tracker")
+        cfg["viewport"] = {"width": 700, "height": 520}
+        cfg["urls"]["preview"] = cfg["url"]
+        page = prepare(self.browser, cfg, "preview")
+        self.assertEqual(page.viewport_size, cfg["viewport"])
+        self.assertEqual(
+            execute(page, {"action": "click", "x": 701, "y": 10}, []), "outside"
+        )
+        with patch("uxdiff.engine.ask") as ask:
+            decide(None, cfg, "Новичок", [], "step.png", None, 1)
+            self.assertIn("700x520", ask.call_args.args[2])
+
     def test_filters(self):
-        page = prepare(self.browser, CFG, "B")
+        page = prepare(self.browser, self.scenario("afisha"), "B")
         self.assertNotIn("Фильтры", observe(page, page.evaluate(SNAPSHOT)))
         page.locator("#filter").click()
         self.assertEqual(page.evaluate(SNAPSHOT)[3]["state"], "unchecked")
@@ -174,24 +215,15 @@ class Browser(unittest.TestCase):
 
     def test_false_positive_and_isolation(self):
         for version, want in [("A", True), ("broken", False)]:
-            page = prepare(self.browser, CFG, version)
+            page = prepare(self.browser, self.scenario("afisha"), version)
             self.assertEqual(page.evaluate("localStorage.getItem('saved')"), None)
             page.locator("article").nth(7).locator("button").click()
             self.assertTrue(page.get_by_text("✓ Сохранено").is_visible())
             self.assertEqual(verify(page, CFG["verify"]), want)
 
     def test_external_tracker(self):
-        handler = partial(
-            SimpleHTTPRequestHandler, directory=str(ROOT / "sites" / "tracker")
-        )
-        with (
-            ThreadingHTTPServer(("127.0.0.1", 0), handler) as server,
-            TemporaryDirectory() as tmp,
-        ):
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            self.addCleanup(server.shutdown)
-            cfg = json.loads((ROOT / "scenarios" / "tracker.json").read_text())
-            cfg["url"] = f"http://127.0.0.1:{server.server_port}/"
+        with TemporaryDirectory() as tmp:
+            cfg = self.scenario("tracker")
             actions = iter(
                 [
                     ("click", 0, ""),
@@ -212,7 +244,7 @@ class Browser(unittest.TestCase):
             )
 
     def test_confirmation_does_not_save_until_committed(self):
-        cfg = json.loads((ROOT / "scenarios" / "save.json").read_text())
+        cfg = self.scenario("save")
         for version, commit, expected in [
             ("A", False, True),
             ("B", False, False),
@@ -248,14 +280,8 @@ class Browser(unittest.TestCase):
         page.close()
 
     def test_board_wait_and_same_row_verification(self):
-        cfg = json.loads(
-            (ROOT / "scenarios/board.json").read_text().replace("{session}", "abc")
-        )
-        page = self.browser.new_page()
-        page.route(
-            "**/*", lambda route: route.fulfill(path=ROOT / "sites/tracker/board.html")
-        )
-        page.goto("https://tracker.test/")
+        cfg = json.loads(json.dumps(self.scenario("board")).replace("{session}", "abc"))
+        page = prepare(self.browser, cfg, "A")
         page.evaluate("""() => localStorage.setItem('board', JSON.stringify([
           {task:'Сверить план abc',due:'2027-05-10',priority:'Высокий'},
           {task:'Другая',due:'2027-05-16',priority:'Высокий'}]))""")
@@ -267,7 +293,7 @@ class Browser(unittest.TestCase):
         page.close()
 
     def test_wrong_time(self):
-        page = prepare(self.browser, CFG, "A")
+        page = prepare(self.browser, self.scenario("afisha"), "A")
         page.locator("article").first.locator("button").click()
         self.assertFalse(verify(page, CFG["verify"]))
 
@@ -290,9 +316,10 @@ class Browser(unittest.TestCase):
                 "rep": 0,
                 "folder": "1/test",
             }
-            job["status"] = session(self.browser, folder, CFG, job, script)
+            cfg = self.scenario("afisha")
+            job["status"] = session(self.browser, folder, cfg, job, script)
             self.assertEqual(job["status"], "success")
-            render(root, CFG, [job])
+            render(root, cfg, [job])
             page = self.browser.new_page()
             page.goto((root / "index.html").as_uri())
             page.set_default_timeout(3000)

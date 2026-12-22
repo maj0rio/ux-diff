@@ -1,10 +1,11 @@
-"""Build the defence handoff from an explicit set of source and demo paths."""
+"""Сборка комплекта для сдачи. Не участвует в управлении браузером."""
 
 import re
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from .engine import ROOT
 
+# Явный список серий защищает от случайного включения чужих данных в архив.
 DEMOS = (
     "benchmark",
     "board",

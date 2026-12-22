@@ -1,3 +1,8 @@
+"""Одна браузерная сессия. Начните чтение с session() в конце файла.
+
+prepare → observe → decide → execute → verify. Сайт и цель задаёт сценарий.
+"""
+
 import base64
 import json
 import time
@@ -15,8 +20,12 @@ def prompt_text(name, **values):
     return template.rstrip("\n").format(**values)
 
 
+# Ключ курса можно пересылать только этому поставщику, а не адресу из сценария.
 PROXY = "https://llm-proxy.spirit.culab.ru"
-DEMO = "https://afisha.test/"
+# Размер кадра один и тот же для Playwright и подсказки модели в vision.
+DEFAULT_VIEWPORT = {"width": 960, "height": 720}
+HISTORY_LENGTH = 4  # Последние действия нужны, чтобы модель не теряла контекст.
+SETTLE_MS = 200  # Короткая пауза перед кадром, не гарантия загрузки данных.
 
 
 def append(path, data):
@@ -40,6 +49,7 @@ class ModelError(Exception):
 
 
 def ask(folder, model, prompt, schema, images=(), timeout=40, role="agent"):
+    """Один запрос к модели. JSON-схема ограничивает ответ, а не исполняет его."""
     cfg = dict(
         line.strip().split("=", 1)
         for line in (ROOT / ".env").read_text().splitlines()
@@ -97,6 +107,7 @@ def ask(folder, model, prompt, schema, images=(), timeout=40, role="agent"):
         item["error"] = str(getattr(exc, "code", type(exc).__name__))
         raise ModelError(item["error"]) from None
     finally:
+        # Учитываем и сбой: неизвестная стоимость не равна нулевому расходу.
         item["seconds"] = round(time.monotonic() - start, 2)
         append(folder / "calls.jsonl", item)
 
@@ -111,42 +122,42 @@ def usage(calls):
     return sum(a for a, b in valid), sum(b for a, b in valid), len(calls) - len(valid)
 
 
+def site_url(cfg, version):
+    """Без явного адреса второй версии нельзя незаметно сравнить сайт с собой."""
+    url = cfg.get("urls", {}).get(version, cfg.get("url") if version == "A" else None)
+    if url is None:
+        raise ValueError(
+            f"Нет адреса версии {version}: укажите url для A или urls.{version}"
+        )
+    if not isinstance(url, str):
+        raise TypeError("Адрес сайта должен быть строкой")
+    base = urlsplit(url)
+    if (
+        base.scheme not in ("http", "https")
+        or not base.hostname
+        or base.username is not None
+    ):
+        raise ValueError(f"Для версии {version} нужен HTTP(S) URL без учётных данных")
+    return url
+
+
 def prepare(browser, cfg, version):
+    """Изолируем cookies и localStorage. Серверную БД контекст не изолирует."""
+    url = site_url(cfg, version)
+    base = urlsplit(url)
     ctx = browser.new_context(
-        viewport={"width": 960, "height": 720},
+        viewport=cfg.get("viewport", DEFAULT_VIEWPORT),
         service_workers="block",
         accept_downloads=False,
     )
     ctx.set_default_timeout(4000)
-    url = cfg.get("urls", {}).get(version, cfg["url"])
-    base = urlsplit(url)
-    if base.scheme not in ("http", "https") or base.username:
-        raise ValueError("Invalid site URL")
 
     def guard(route):
+        # Сравниваем протокол, хост и порт каждого запроса со стартовой страницей.
         dest = urlsplit(route.request.url)
         if (dest.scheme, dest.netloc) != (base.scheme, base.netloc):
             return route.abort()
-        if url == DEMO:
-            html = (
-                (ROOT / "sites" / "afisha.html")
-                .read_text()
-                .replace(
-                    "__LABEL__",
-                    ""
-                    if version == "B" and cfg.get("experiment", "filter") == "filter"
-                    else "Фильтры",
-                )
-                .replace(
-                    "__CONFIRM__",
-                    str(version == "B" and cfg.get("experiment") == "confirm").lower(),
-                )
-            )
-            return route.fulfill(
-                content_type="text/html; charset=utf-8",
-                body=html.replace("__BROKEN__", str(version == "broken").lower()),
-            )
-        # Do not let the browser automatically follow an unchecked redirect.
+        # Не следуем за перенаправлением: оно может вести на посторонний сайт.
         try:
             res = route.fetch(max_redirects=0, timeout=5000)
             if 300 <= res.status < 400:
@@ -166,6 +177,7 @@ def prepare(browser, cfg, version):
 
 
 def verify(page, check):
+    """Проверяем сохранённое состояние после reload, независимо от ответа done."""
     page.reload(wait_until="domcontentloaded")
     if check.get("click"):
         page.locator(check["click"]).click()
@@ -176,9 +188,11 @@ def verify(page, check):
     def matches(row):
         if not row.is_visible():
             return False
-        lines = [
-            line.strip() for line in row.inner_text().replace(" · ", "\n").splitlines()
-        ]
+        # Текст и атрибуты должны совпасть в одной записи, не в соседних.
+        text = row.inner_text()
+        if check.get("separator"):
+            text = text.replace(check["separator"], "\n")
+        lines = [line.strip() for line in text.splitlines()]
         if not all(t in lines for t in check["exact"]):
             return False
         for rule in check.get("attributes", []):
@@ -195,7 +209,8 @@ def verify(page, check):
     ) == 1
 
 
-# IDs only address visible controls. No hidden labels or selectors in the observation.
+# Номер элемента — индекс в снимке текущего экрана, не постоянный DOM id.
+# Проверка elementFromPoint исключает контролы вне экрана и под перекрытием.
 SNAPSHOT = """() => {
  const controls=[];
  for(const el of document.querySelectorAll('button,a,input,select,textarea,[role=button]')){
@@ -214,6 +229,7 @@ SNAPSHOT = """() => {
 
 
 def observe(page, controls):
+    """Для compact вместо HTML передаём текст экрана и пронумерованные элементы."""
     text = page.evaluate("""() => {
       let out=[]; const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
       while(w.nextNode()){const n=w.currentNode;if(!n.textContent.trim())continue;
@@ -230,6 +246,7 @@ def observe(page, controls):
 
 
 def decide(folder, cfg, profile, history, screen, view, seconds):
+    # У vision цель действия — координаты. У compact — номер элемента.
     visual = view is None
     actions = ["click", "type", "scroll", "done", "give_up"] + (
         [] if visual else ["inspect"]
@@ -242,14 +259,18 @@ def decide(folder, cfg, profile, history, screen, view, seconds):
     }
     for field in ["x", "y"] if visual else ["id"]:
         schema[field] = {"type": "integer"}
-    guide = prompt_text("vision") if visual else prompt_text("compact", view=view)
+    guide = (
+        prompt_text("vision", **cfg.get("viewport", DEFAULT_VIEWPORT))
+        if visual
+        else prompt_text("compact", view=view)
+    )
     if cfg.get("forms"):
         guide = prompt_text("forms") + "\n" + guide
     prompt = prompt_text(
         "user",
         profile=cfg["profiles"][profile],
         goal=cfg["goal"],
-        history=json.dumps(history[-4:], ensure_ascii=False),
+        history=json.dumps(history[-HISTORY_LENGTH:], ensure_ascii=False),
         guide=guide,
     )
     return ask(
@@ -263,6 +284,7 @@ def decide(folder, cfg, profile, history, screen, view, seconds):
 
 
 def execute(page, a, controls):
+    """Исполняем одну команду Playwright и возвращаем подпись для журнала."""
     kind = a["action"]
     if kind == "scroll":
         page.mouse.wheel(0, -420 if a["value"] == "up" else 420)
@@ -278,13 +300,15 @@ def execute(page, a, controls):
         if not 0 <= a["id"] < len(controls):
             return "invalid id"
         target = controls[a["id"]]
+        # Пока модель отвечала, список мог измениться. Лучше новый шаг, чем неверный клик.
         current = page.evaluate(SNAPSHOT)
         if a["id"] >= len(current) or current[a["id"]] != target:
             return "stale id"
         x, y = target["x"], target["y"]
     else:
         x, y = a["x"], a["y"]
-    if not (0 <= x < 960 and 0 <= y < 720):
+    viewport = page.viewport_size
+    if not (0 <= x < viewport["width"] and 0 <= y < viewport["height"]):
         return "outside"
     label = page.evaluate(
         """([x,y])=>{let e=document.elementFromPoint(x,y)?.closest('button,a,input,select,textarea,[role=button]');return (e?.innerText||e?.placeholder||e?.type||'промах').slice(0,70)}""",
@@ -327,7 +351,7 @@ def execute(page, a, controls):
 
 def session(browser, folder, cfg, job, policy=decide):
     deadline = time.monotonic() + cfg["seconds"]
-    # Keep test inputs identical across the two modes and versions of a pair.
+    # {case} одинаков для сравниваемых режимов и версий, {session} уникален для попытки.
     case = f"{list(cfg['profiles']).index(job['profile']) + 1}-{job['rep'] + 1}"
     cfg = json.loads(
         json.dumps(cfg).replace("{case}", case).replace("{session}", folder.name)
@@ -337,11 +361,14 @@ def session(browser, folder, cfg, job, policy=decide):
     inspect = False
     reason = "step_limit"
     for n in range(1, cfg["steps"] + 1):
-        page.wait_for_timeout(200)
+        # Кадр до действия сохраняем и в compact: он нужен для разбора, не для запроса.
+        page.wait_for_timeout(SETTLE_MS)
         screen = folder / f"{n}.png"
         page.screenshot(path=screen)
-        controls = page.evaluate(SNAPSHOT)
-        view = None if job["mode"] == "vision" or inspect else observe(page, controls)
+        # inspect даёт агенту одно визуальное наблюдение, не меняя режим всей серии.
+        visual = job["mode"] == "vision" or inspect
+        controls = [] if visual else page.evaluate(SNAPSHOT)
+        view = None if visual else observe(page, controls)
         if sum(usage(records(folder / "calls.jsonl"))[:2]) >= cfg["tokens"]:
             reason = "token_limit"
             break
@@ -349,6 +376,7 @@ def session(browser, folder, cfg, job, policy=decide):
         if remaining <= 0:
             reason = "time_limit"
             break
+        # В рабочем запуске policy = decide, в тестах вместо API подставляем команды.
         a = policy(folder, cfg, job["profile"], history, screen, view, remaining)
         inp, out, missing = usage(records(folder / "calls.jsonl"))
         if missing or inp + out > cfg["tokens"] or time.monotonic() > deadline:
@@ -376,7 +404,8 @@ def session(browser, folder, cfg, job, policy=decide):
         if a["action"] in ("give_up", "done"):
             reason = a["action"]
             break
-    page.wait_for_timeout(200)
+    # Проверяем результат даже на лимите шагов: последний клик мог уже сохранить данные.
+    page.wait_for_timeout(SETTLE_MS)
     page.screenshot(path=folder / "last.png")
     try:
         passed = verify(page, cfg["verify"])

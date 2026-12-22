@@ -1,21 +1,169 @@
-<!doctype html><html lang=ru><meta charset=utf-8><title>Город • Афиша</title>
-<style>
-*{box-sizing:border-box}body{max-width:900px;margin:30px auto;background:#f6f5ee;color:#192f31;font:16px system-ui}header,form,article,section{display:flex;align-items:center;gap:12px}header{justify-content:space-between}h1{font-size:30px;margin:0}h2{font-size:17px;margin:0 0 6px}p{color:#566763;margin:0}button,input,select{background:white;border:1px solid #bdccc8;border-radius:12px;padding:12px 16px;font:inherit;cursor:pointer}form{margin:24px 0 14px}input{flex:1;cursor:text}article{padding:18px;background:white;margin:10px 0;border-radius:16px}article div{flex:1}article button,#apply{background:#005e50;color:white}section{margin-bottom:20px}[hidden]{display:none}b{color:#00604f}#filter{width:134px}small{font-size:14px;color:#52756b}button:hover{outline:2px solid #19ae95}
-</style>
-<header><h1>Город / Афиша</h1><small>Москва · 15–17 мая 2026</small><button id=fav>♡ Избранное</button></header>
-<form><input placeholder="Поиск по названию" id=q><button id=filter type=button aria-label="Фильтры">☷ __LABEL__</button></form>
-<section hidden id=panel><label><input id=free type=checkbox> Только бесплатные</label><button id=apply>Показать</button></section>
-<main></main><script>
-const events=[['Встреча дизайнеров','Сб, 16 мая','15:00',0],['Встреча архитекторов','Сб, 16 мая','18:00',500],['Книжный клуб','Вс, 17 мая','16:00',0],['Открытая лекция','Пт, 15 мая','19:00',200],['Джаз во дворе','Сб, 16 мая','20:00',900],['Фестиваль света','Вс, 17 мая','22:00',800],['Лекторий','Пт, 15 мая','12:00',300],['Встреча урбанистов','Сб, 16 мая','17:30',0],['Кинопоказ','Сб, 16 мая','20:00',0]];
-const $=id=>document.getElementById(id), saved=new Set(JSON.parse(localStorage.getItem('saved')||'[]'));let favorites=false,gratis=false;
-function render(){let html='';events.forEach(([name,day,time,price],i)=>{
- if(favorites ? !saved.has(i) : (gratis&&price)||!name.toLowerCase().includes($('q').value.trim().toLowerCase()))return;
- html+=`<article><div><h2>${name}</h2><p>${day} · ${time}</p></div><b>${price?price+' ₽':'Бесплатно'}</b><button onclick="save(${i})">${saved.has(i)?'✓ Сохранено':'Сохранить'}</button></article>`});document.querySelector('main').innerHTML=html||'Ничего не найдено'}
-function save(i){
- if(!__CONFIRM__ || saved.has(i))return commit(i);
- document.querySelector('main').innerHTML=`<article><div><h2>Добавить в избранное?</h2><p>${events[i][0]} · ${events[i][1]} · ${events[i][2]}</p></div><button onclick="render()">Отмена</button><button onclick="commit(${i})">Подтвердить</button></article>`;
-}
-function commit(i){saved.has(i)?saved.delete(i):saved.add(i);if(!__BROKEN__)localStorage.setItem('saved',JSON.stringify([...saved]));render()}
-$('q').oninput=render;document.querySelector('form').onsubmit=e=>e.preventDefault();$('filter').onclick=()=>$('panel').hidden=!$('panel').hidden;
-$('apply').onclick=()=>{gratis=$('free').checked;$('panel').hidden=true;render()};$('fav').onclick=()=>{favorites=!favorites;$('fav').textContent=favorites?'Назад к афише':'♡ Избранное';document.querySelector('form').hidden=favorites;$('panel').hidden=true;render()};render();
-</script></html>
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><title>Город • Афиша</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      max-width: 900px;
+      margin: 30px auto;
+      background: #f6f5ee;
+      color: #192f31;
+      font: 16px system-ui;
+    }
+    header,
+    form,
+    article,
+    section {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header {
+      justify-content: space-between;
+    }
+    h1 {
+      font-size: 30px;
+      margin: 0;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 0 0 6px;
+    }
+    p {
+      color: #566763;
+      margin: 0;
+    }
+    button,
+    input,
+    select {
+      background: white;
+      border: 1px solid #bdccc8;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font: inherit;
+      cursor: pointer;
+    }
+    form {
+      margin: 24px 0 14px;
+    }
+    input {
+      flex: 1;
+      cursor: text;
+    }
+    article {
+      padding: 18px;
+      background: white;
+      margin: 10px 0;
+      border-radius: 16px;
+    }
+    article div {
+      flex: 1;
+    }
+    article button,
+    #apply {
+      background: #005e50;
+      color: white;
+    }
+    section {
+      margin-bottom: 20px;
+    }
+    [hidden] {
+      display: none;
+    }
+    b {
+      color: #00604f;
+    }
+    #filter {
+      width: 134px;
+    }
+    small {
+      font-size: 14px;
+      color: #52756b;
+    }
+    button:hover {
+      outline: 2px solid #19ae95;
+    }
+  </style>
+  <header>
+    <h1>Город / Афиша</h1>
+    <small>Москва · 15–17 мая 2026</small><button id="fav">♡ Избранное</button>
+  </header>
+  <form>
+    <input placeholder="Поиск по названию" id="q" /><button
+      id="filter"
+      type="button"
+      aria-label="Фильтры"
+    >
+      ☷ Фильтры
+    </button>
+  </form>
+  <section hidden id="panel">
+    <label><input id="free" type="checkbox" /> Только бесплатные</label
+    ><button id="apply">Показать</button>
+  </section>
+  <main></main>
+  <script>
+    // Варианты демонстрационного сайта задаёт сам сайт, а не тестирующий агент.
+    const params = new URLSearchParams(location.search);
+    if (params.has("icon"))
+      document.querySelector("#filter").textContent = "☷";
+    const events = [
+      ["Встреча дизайнеров", "Сб, 16 мая", "15:00", 0],
+      ["Встреча архитекторов", "Сб, 16 мая", "18:00", 500],
+      ["Книжный клуб", "Вс, 17 мая", "16:00", 0],
+      ["Открытая лекция", "Пт, 15 мая", "19:00", 200],
+      ["Джаз во дворе", "Сб, 16 мая", "20:00", 900],
+      ["Фестиваль света", "Вс, 17 мая", "22:00", 800],
+      ["Лекторий", "Пт, 15 мая", "12:00", 300],
+      ["Встреча урбанистов", "Сб, 16 мая", "17:30", 0],
+      ["Кинопоказ", "Сб, 16 мая", "20:00", 0],
+    ];
+    const $ = (id) => document.getElementById(id),
+      saved = new Set(JSON.parse(localStorage.getItem("saved") || "[]"));
+    let favorites = false,
+      gratis = false;
+    function render() {
+      let html = "";
+      events.forEach(([name, day, time, price], i) => {
+        if (
+          favorites
+            ? !saved.has(i)
+            : (gratis && price) ||
+              !name.toLowerCase().includes($("q").value.trim().toLowerCase())
+        )
+          return;
+        html += `<article><div><h2>${name}</h2><p>${day} · ${time}</p></div><b>${price ? price + " ₽" : "Бесплатно"}</b><button onclick="save(${i})">${saved.has(i) ? "✓ Сохранено" : "Сохранить"}</button></article>`;
+      });
+      document.querySelector("main").innerHTML = html || "Ничего не найдено";
+    }
+    function save(i) {
+      if (!params.has("confirm") || saved.has(i)) return commit(i);
+      document.querySelector("main").innerHTML =
+        `<article><div><h2>Добавить в избранное?</h2><p>${events[i][0]} · ${events[i][1]} · ${events[i][2]}</p></div><button onclick="render()">Отмена</button><button onclick="commit(${i})">Подтвердить</button></article>`;
+    }
+    function commit(i) {
+      saved.has(i) ? saved.delete(i) : saved.add(i);
+      if (!params.has("broken"))
+        localStorage.setItem("saved", JSON.stringify([...saved]));
+      render();
+    }
+    $("q").oninput = render;
+    document.querySelector("form").onsubmit = (e) => e.preventDefault();
+    $("filter").onclick = () => ($("panel").hidden = !$("panel").hidden);
+    $("apply").onclick = () => {
+      gratis = $("free").checked;
+      $("panel").hidden = true;
+      render();
+    };
+    $("fav").onclick = () => {
+      favorites = !favorites;
+      $("fav").textContent = favorites ? "Назад к афише" : "♡ Избранное";
+      document.querySelector("form").hidden = favorites;
+      $("panel").hidden = true;
+      render();
+    };
+    render();
+  </script>
+</html>

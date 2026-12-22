@@ -1,4 +1,4 @@
-"""Rebuild an offline report from the queue and evidence, without model calls."""
+"""Анализ и отчёт. Только analyze вызывает модель, compare и render работают локально."""
 
 import json
 from collections import defaultdict
@@ -10,7 +10,8 @@ OUTCOMES = {"success", "failed", "give_up", "step_limit", "time_limit", "token_l
 
 
 def compare(jobs, mode):
-    """One-sided exact McNemar: only discordant pairs affect p."""
+    """Сравниваем A и B в одном режиме: пара = профиль и номер повтора."""
+    # Если пара неполная или есть технический сбой, не объявляем UX-регрессию.
     pairs = defaultdict(dict)
     result = {"code": 2, "decision": "inconclusive", "mode": mode}
     for j in jobs:
@@ -24,10 +25,13 @@ def compare(jobs, mode):
         return result
     losses = sum(p["A"] and not p["B"] for p in pairs.values())
     gains = sum(p["B"] and not p["A"] for p in pairs.values())
+    # В точном тесте Мак-Немара важны только пары с разными результатами.
+    # Чем больше потерь в B относительно выигрышей, тем меньше вероятность p.
     n = losses + gains
     prob = sum(comb(n, k) for k in range(gains + 1)) / 2**n
     delta = (gains - losses) / len(pairs)
     result.update(pairs=len(pairs), losses=losses, gains=gains, p=prob, delta=delta)
+    # Наши пороги для CI: 50 пар, падение не меньше 10 п.п. и p < 0,05.
     if len(pairs) >= 50:
         regression = delta <= -0.10 and prob < 0.05
         result.update(
@@ -41,6 +45,7 @@ def steps(root, job):
 
 
 def analyze(root, cfg, jobs):
+    """Отдельно для каждого режима просим модель найти шаг, но не выставлять успех."""
     if any(j["status"] in ("queued", "running") for j in jobs):
         raise ValueError(
             "Сначала завершите серию. Для промежуточного отчёта используйте report."
@@ -76,6 +81,7 @@ def analyze(root, cfg, jobs):
             },
             role="analyst",
         )
+        # Проверяем ссылку на шаг. Правдоподобие объяснения сверяем с самим кадром.
         if not any(
             s[0] == data["step"]
             for s in logs.get(str(data["session"]), [None, None, []])[2]
@@ -90,7 +96,7 @@ def cost(calls):
 
 
 def evidence(root, job):
-    # Previous attempts cost tokens, but do not add starts or extra successes.
+    # Расход берём по всем попыткам, а исход и маршрут — по последней.
     calls = [
         c for log in (root / str(job["id"])).glob("*/calls.jsonl") for c in records(log)
     ]
@@ -119,13 +125,8 @@ def dataset(root, cfg, jobs):
             "decision": compare(jobs, mode),
             "note": json.loads(analysis.read_text()) if analysis.exists() else None,
         }
+    # Названия версий принадлежат сценарию. По адресу сайта их не угадываем.
     variants = cfg.get("variants", {})
-    if cfg["url"] == "https://afisha.test/" and not variants:
-        variants = {
-            "A": "Подпись и значок",
-            "B": "Только значок",
-            "broken": "Без записи",
-        }
     return {
         "name": root.name,
         "goal": cfg["goal"],
@@ -143,7 +144,7 @@ def render(root, cfg, jobs):
     html = (ui / "report.html").read_text()
     for filename in ["report.css", "report.js"]:
         html = html.replace("{{" + filename + "}}", (ui / filename).read_text())
-    # Put page text in inert JSON, never HTML or executable JavaScript.
+    # Текст сайта может содержать </script>. Вставляем данные как JSON, а не HTML.
     raw = json.dumps(dataset(root, cfg, jobs), ensure_ascii=False).replace(
         "<", r"\u003c"
     )

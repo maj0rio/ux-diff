@@ -1,3 +1,5 @@
+"""Точка входа: main разбирает команду, plan создаёт очередь, worker берёт задания."""
+
 import argparse
 import fcntl
 import json
@@ -9,7 +11,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from uxdiff.engine import ROOT, BrowserError, ModelError, session
+from uxdiff.engine import ROOT, BrowserError, ModelError, session, site_url
 
 
 def connect(root):
@@ -19,6 +21,18 @@ def connect(root):
 
 
 def plan(root, cfg, versions, modes, repeats):
+    """Замораживаем конфигурацию и создаём по заданию на каждую комбинацию."""
+    # Проверяем параметры до создания папки: при ошибке имя серии останется свободным.
+    for version in versions:
+        site_url(cfg, version)
+    if "viewport" in cfg:
+        size = cfg["viewport"]
+        if (
+            not isinstance(size, dict)
+            or set(size) != {"width", "height"}
+            or any(type(v) is not int or v <= 0 for v in size.values())
+        ):
+            raise ValueError("viewport: нужны положительные целые width и height")
     if (
         not cfg.get("profiles")
         or not cfg["verify"]["exact"]
@@ -36,6 +50,7 @@ def plan(root, cfg, versions, modes, repeats):
     db.execute("BEGIN")
     for i in range(repeats):
         for p, profile in enumerate(cfg["profiles"]):
+            # Чередуем порядок, чтобы один режим не запускался первым во всех парах.
             order = 1 if (i + p) % 2 == 0 else -1
             for version in versions[::order]:
                 for mode in modes[::order]:
@@ -49,15 +64,19 @@ def plan(root, cfg, versions, modes, repeats):
 
 
 def worker(root, cfg):
+    """Один поток держит свой Chromium и отдельное соединение с очередью."""
     db = connect(root)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         while True:
+            # Один SQL-запрос одновременно выбирает и помечает задание. Два потока
+            # не смогут забрать одну и ту же сессию.
             job = db.execute(
                 "UPDATE jobs SET status='running' WHERE id=(SELECT min(id) FROM jobs WHERE status='queued') RETURNING *"
             ).fetchone()
             if not job:
                 break
+            # Повтор после сбоя получает новую папку. Стоимость прошлой попытки сохраняется.
             folder = root / str(job["id"]) / uuid.uuid4().hex[:10]
             folder.mkdir(parents=True)
             db.execute(
@@ -105,6 +124,7 @@ def run(root, args):
 
     if args.command == "run":
         db = connect(root)
+        # Серия уже заблокирована в main: running остались от прерванного запуска.
         db.execute("UPDATE jobs SET status='queued' WHERE status='running'")
         db.close()
         with ThreadPoolExecutor(args.workers) as pool:
@@ -132,9 +152,12 @@ def main():
         "command", choices=["plan", "run", "report", "analyze", "compare", "reset"]
     )
     cli.add_argument("name")
-    cli.add_argument("--config", type=Path, default=ROOT / "scenarios" / "afisha.json")
+    cli.add_argument("--config", type=Path, help="JSON-сценарий. Обязателен для plan.")
     cli.add_argument(
-        "--versions", nargs="+", choices=["A", "B", "broken"], default=["A"]
+        "--versions",
+        nargs="+",
+        default=["A"],
+        help="Ключи из urls. По умолчанию A (поле url).",
     )
     cli.add_argument(
         "--modes",
@@ -157,18 +180,22 @@ def main():
     if args.command == "plan":
         if root.exists():
             cli.error("Серия уже существует. Выберите новое имя или выполните reset.")
-        if not args.config.is_file():
-            cli.error("Нет файла сценария. Пример: --config scenarios/save.json")
-        plan(
-            root,
-            json.loads(args.config.read_text()),
-            args.versions,
-            args.modes,
-            args.repeats,
-        )
+        if args.config is None or not args.config.is_file():
+            cli.error("Для plan укажите --config <путь к JSON-сценарию>")
+        try:
+            plan(
+                root,
+                json.loads(args.config.read_text()),
+                args.versions,
+                args.modes,
+                args.repeats,
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            cli.error(f"Проверьте сценарий: {exc}")
     else:
         if not (root / "queue.sqlite").is_file():
             cli.error("Нет серии. Сначала выполните plan.")
+        # Два процесса не должны одновременно менять очередь одной серии.
         with (root / "lock").open("w") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

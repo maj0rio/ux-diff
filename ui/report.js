@@ -56,6 +56,7 @@ function table(parent, columns, lines) {
     }
   }
 }
+// В расход режима добавляем анализ один раз. В число стартов он не входит.
 function stats(rows, extras = []) {
   const calls = rows.concat(extras),
     input = sum(calls, "input"),
@@ -157,10 +158,7 @@ function overview() {
   } else {
     $("chartTitle").textContent = "Исходы сессий";
     if (sessions.length)
-      headline =
-        versions.length === 1 && versions[0] === "broken"
-          ? "Проверка сохранения после перезагрузки"
-          : `Подтверждено: ${series.success} из ${sessions.length}`;
+      headline = `Подтверждено: ${series.success} из ${sessions.length}`;
     for (const status of unique("status"))
       bar(
         label(status),
@@ -339,7 +337,7 @@ function list() {
     ]),
   );
 }
-// Keep complete paths separate. Equal button labels may refer to different cards.
+// Группируем целые маршруты: кнопки с одним текстом могут вести в разные места.
 function paths() {
   const rows = sessions.filter((r) =>
     ["mode", "profile", "version"].every(
@@ -413,7 +411,7 @@ function paths() {
     });
   }
 }
-// Conditional shares: repeated clicks by one agent count once per edge.
+// Повторные клики одной сессии учитываем один раз для каждого перехода.
 function transitionTable(rows) {
   const dest = $("transitions");
   dest.replaceChildren();
@@ -459,6 +457,7 @@ function transitionTable(rows) {
     }),
   );
 }
+// Кадры шагов сняты до действий. Два последних кадра относятся к проверке.
 function inspect(r, n) {
   $("attempt").textContent = `Сессия №${r.id} · ${label(r.status)}`;
   $("about").textContent = `${r.profile} · ${r.mode} · ${r.version}`;
