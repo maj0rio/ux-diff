@@ -31,7 +31,7 @@ def compare(jobs, mode):
     prob = sum(comb(n, k) for k in range(gains + 1)) / 2**n
     delta = (gains - losses) / len(pairs)
     result.update(pairs=len(pairs), losses=losses, gains=gains, p=prob, delta=delta)
-    # Наши пороги для CI: 50 пар, падение не меньше 10 п.п. и p < 0,05.
+    # Порог размера выборки применяется ко всем парам, не только к несовпавшим.
     if len(pairs) >= 50:
         regression = delta <= -0.10 and prob < 0.05
         result.update(
@@ -45,7 +45,7 @@ def steps(root, job):
 
 
 def analyze(root, cfg, jobs):
-    """Отдельно для каждого режима просим модель найти шаг, но не выставлять успех."""
+    """Формирует независимый анализ каждого режима без изменения статусов сессий."""
     if any(j["status"] in ("queued", "running") for j in jobs):
         raise ValueError(
             "Сначала завершите серию. Для промежуточного отчёта используйте report."
@@ -81,7 +81,7 @@ def analyze(root, cfg, jobs):
             },
             role="analyst",
         )
-        # Проверяем ссылку на шаг. Правдоподобие объяснения сверяем с самим кадром.
+        # Принимаются только ссылки на существующие шаги текущего режима.
         if not any(
             s[0] == data["step"]
             for s in logs.get(str(data["session"]), [None, None, []])[2]
@@ -125,7 +125,6 @@ def dataset(root, cfg, jobs):
             "decision": compare(jobs, mode),
             "note": json.loads(analysis.read_text()) if analysis.exists() else None,
         }
-    # Названия версий принадлежат сценарию. По адресу сайта их не угадываем.
     variants = cfg.get("variants", {})
     return {
         "name": root.name,

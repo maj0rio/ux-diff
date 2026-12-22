@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UX Diff · Отчёты</title>
+    <link rel="stylesheet" href="ui/report.css" />
+    <style>
+      main { padding-bottom: 48px !important; }
+      .top { min-height: 70px; }
+      h1 { margin: 48px 0 32px; }
+      article { display: grid; grid-template-columns: 1fr 2.4fr 1fr; gap: 28px; padding: 22px 0; border-top: 1px solid var(--line); }
+      article:hover { border-color: var(--ink); }
+      article h2 { font-size: 21px; margin: 0 0 5px; overflow-wrap: anywhere; }
+      article p { margin: 0 0 8px; overflow-wrap: anywhere; }
+      article p ~ a { font-size: 14px; color: var(--rust); margin-right: 16px; }
+      .result { text-align: right; color: var(--muted); font-size: 13px; }
+      strong { font-size: 22px; color: var(--ink); }
+      @media (max-width: 720px) {
+        article { grid-template-columns: 1fr; gap: 10px; }
+        .result { text-align: left; }
+      }
+    </style>
+  </head>
+  <body>
+    <header><div class="wrap top">
+      <span class="brand"><svg width="34" height="28" viewBox="0 0 34 28" fill="none" aria-hidden="true"><path d="M1 14h10Q17 14 19 8T28 3h5" stroke="currentColor" stroke-width="4"/><path d="M1 14h10Q17 14 19 20t9 5h5" stroke="#c64620" stroke-width="4"/></svg>UX Diff</span>
+      <span class="mono">Локальные отчёты</span>
+    </div></header>
+    <main class="wrap">
+      <h1>Серии экспериментов</h1>
+      {{reports}}
+    </main>
+  </body>
+</html>

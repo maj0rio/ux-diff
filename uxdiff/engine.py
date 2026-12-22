@@ -1,7 +1,4 @@
-"""Одна браузерная сессия. Начните чтение с session() в конце файла.
-
-prepare → observe → decide → execute → verify. Сайт и цель задаёт сценарий.
-"""
+"""Браузерная сессия, клиент модели и проверка результата по сценарию."""
 
 import base64
 import json
@@ -20,9 +17,9 @@ def prompt_text(name, **values):
     return template.rstrip("\n").format(**values)
 
 
-# Ключ курса можно пересылать только этому поставщику, а не адресу из сценария.
+# Адрес получателя API-ключа не зависит от URL тестируемого сайта.
 PROXY = "https://llm-proxy.spirit.culab.ru"
-# Размер кадра один и тот же для Playwright и подсказки модели в vision.
+# Система координат модели должна совпадать с viewport браузера.
 DEFAULT_VIEWPORT = {"width": 960, "height": 720}
 HISTORY_LENGTH = 4  # Последние действия нужны, чтобы модель не теряла контекст.
 SETTLE_MS = 200  # Короткая пауза перед кадром, не гарантия загрузки данных.
@@ -49,7 +46,7 @@ class ModelError(Exception):
 
 
 def ask(folder, model, prompt, schema, images=(), timeout=40, role="agent"):
-    """Один запрос к модели. JSON-схема ограничивает ответ, а не исполняет его."""
+    """Выполняет запрос со схемой ответа и записывает usage в журнал попытки."""
     cfg = dict(
         line.strip().split("=", 1)
         for line in (ROOT / ".env").read_text().splitlines()
@@ -123,7 +120,7 @@ def usage(calls):
 
 
 def site_url(cfg, version):
-    """Без явного адреса второй версии нельзя незаметно сравнить сайт с собой."""
+    """Только версия A может использовать адрес по умолчанию."""
     url = cfg.get("urls", {}).get(version, cfg.get("url") if version == "A" else None)
     if url is None:
         raise ValueError(
@@ -300,7 +297,7 @@ def execute(page, a, controls):
         if not 0 <= a["id"] < len(controls):
             return "invalid id"
         target = controls[a["id"]]
-        # Пока модель отвечала, список мог измениться. Лучше новый шаг, чем неверный клик.
+        # После обновления DOM старый индекс может указывать на другой элемент.
         current = page.evaluate(SNAPSHOT)
         if a["id"] >= len(current) or current[a["id"]] != target:
             return "stale id"
@@ -376,7 +373,6 @@ def session(browser, folder, cfg, job, policy=decide):
         if remaining <= 0:
             reason = "time_limit"
             break
-        # В рабочем запуске policy = decide, в тестах вместо API подставляем команды.
         a = policy(folder, cfg, job["profile"], history, screen, view, remaining)
         inp, out, missing = usage(records(folder / "calls.jsonl"))
         if missing or inp + out > cfg["tokens"] or time.monotonic() > deadline:

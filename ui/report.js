@@ -201,7 +201,7 @@ function overview() {
     make(
       $("insights"),
       "p",
-      "Нет сохранённого анализа. Откройте сессию, чтобы вручную проверить маршрут.",
+      "Для этой серии нет сохранённого анализа.",
     );
   const groups = new Map();
   for (const r of sessions) {

@@ -1,4 +1,4 @@
-"""Точка входа: main разбирает команду, plan создаёт очередь, worker берёт задания."""
+"""CLI и управление очередью браузерных сессий."""
 
 import argparse
 import fcntl
@@ -21,7 +21,7 @@ def connect(root):
 
 
 def plan(root, cfg, versions, modes, repeats):
-    """Замораживаем конфигурацию и создаём по заданию на каждую комбинацию."""
+    """Сохраняет конфигурацию и создаёт задания для всех комбинаций параметров."""
     # Проверяем параметры до создания папки: при ошибке имя серии останется свободным.
     for version in versions:
         site_url(cfg, version)
@@ -64,7 +64,7 @@ def plan(root, cfg, versions, modes, repeats):
 
 
 def worker(root, cfg):
-    """Один поток держит свой Chromium и отдельное соединение с очередью."""
+    """Исполняет задания в отдельном экземпляре Chromium с собственным подключением SQLite."""
     db = connect(root)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()

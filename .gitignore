@@ -6,4 +6,5 @@ __pycache__/
 .archive/
 runs/
 dist/
+/START.html
 .DS_Store
